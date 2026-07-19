@@ -1,0 +1,123 @@
+/* ============================================================
+   NAMAK RESERVATIONS — shared theme
+   All brand colors live in :root. Adjust to match exactly.
+   ============================================================ */
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Jost:wght@400;500;600&display=swap');
+
+:root {
+  color-scheme: dark;
+  --bg: #141110;
+  --header: #0C0A09;
+  --card: #1E1A15;
+  --card-alt: #262119;
+  --ink: #F3ECDD;
+  --faint: #A89C87;
+  --line: #3B3427;
+  --gold: #C99B4A;
+  --gold-deep: #8F6E2E;
+  --gold-soft: rgba(201, 155, 74, 0.14);
+  --on-gold: #1C1406;
+  --red: #E07059;
+  --red-soft: rgba(224, 112, 89, 0.14);
+  --ok: #8FBF97;
+  --ok-soft: rgba(143, 191, 151, 0.14);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Jost', system-ui, sans-serif;
+  min-height: 100vh;
+}
+.disp { font-family: 'Playfair Display', Georgia, serif; letter-spacing: 0.01em; }
+
+header {
+  background: var(--header);
+  padding: 22px 20px 18px;
+  border-bottom: 1px solid var(--gold-deep);
+}
+.header-inner { max-width: 860px; margin: 0 auto; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.brand { font-size: 28px; font-weight: 600; margin: 0; color: var(--gold); }
+.tagline { font-size: 11px; color: var(--faint); letter-spacing: 0.18em; text-transform: uppercase; }
+
+main { max-width: 860px; margin: 0 auto; padding: 26px 20px 60px; }
+
+h2 { font-size: 22px; margin: 0; }
+.muted { color: var(--faint); font-size: 13px; }
+
+input, select {
+  width: 100%;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  background: var(--card-alt);
+  color: var(--ink);
+  font-family: inherit;
+  outline: none;
+}
+input:focus, select:focus { border-color: var(--gold); }
+input::placeholder { color: var(--faint); opacity: 0.7; }
+label { display: block; font-size: 13px; font-weight: 600; }
+label span { display: block; margin-bottom: 6px; }
+
+button { cursor: pointer; font-family: inherit; font-weight: 600; border-radius: 8px; font-size: 14px; }
+.btn-gold { background: var(--gold); color: var(--on-gold); border: none; padding: 12px 20px; }
+.btn-ghost { background: var(--card-alt); color: var(--ink); border: 1.5px solid var(--line); padding: 9px 14px; }
+.btn-danger { background: var(--red-soft); color: var(--red); border: none; padding: 7px 12px; font-size: 13px; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; }
+
+.slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 18px 0 20px; }
+.slot {
+  border: 1.5px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  transition: all 0.12s;
+  font-weight: 400;
+}
+.slot .t { font-weight: 600; font-size: 15px; }
+.slot .a { font-size: 12px; margin-top: 2px; color: var(--faint); }
+.slot.low .a { color: var(--red); }
+.slot.full { background: #191612; opacity: 0.55; cursor: not-allowed; }
+.slot.sel { background: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+.slot.sel .a { color: var(--on-gold); }
+
+.pill { font-size: 12px; font-weight: 600; color: var(--gold); background: var(--gold-soft); padding: 2px 8px; border-radius: 20px; margin-left: 8px; }
+
+.resv-row {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 18px; display: grid; grid-template-columns: 88px 1fr auto;
+  gap: 14px; align-items: center;
+}
+.meter { display: flex; flex-wrap: wrap; gap: 3px; max-width: 240px; }
+.dot { width: 5px; height: 5px; border-radius: 50%; display: inline-block; background: var(--line); }
+.dot.taken { background: var(--gold); }
+.dot.reserve { background: transparent; border: 1px solid var(--gold-deep); }
+
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(8, 6, 4, 0.7);
+  display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 40;
+}
+.modal { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 26px; width: 100%; max-width: 460px; max-height: 90vh; overflow-y: auto; }
+
+.toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+  background: var(--gold); color: var(--on-gold);
+  padding: 12px 20px; border-radius: 10px; font-size: 14px; font-weight: 600;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); z-index: 50; max-width: 90vw;
+}
+.toast.bad { background: var(--red); color: #fff; }
+.hidden { display: none !important; }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.spread { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.tabs button { background: transparent; border: none; color: var(--faint); padding: 10px 18px; }
+.tabs button.active { color: var(--gold); border-bottom: 2px solid var(--gold); }

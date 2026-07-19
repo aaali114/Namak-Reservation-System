@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Staff Console — Namak Restaurant</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1 class="brand disp">Namak Restaurant</h1>
+      <span class="tagline">Staff console</span>
+    </div>
+    <div class="header-inner tabs hidden" id="tabBar" style="margin-top:14px">
+      <div>
+        <button id="tabSchedule" class="active">Schedule</button>
+        <button id="tabSettings">Settings</button>
+      </div>
+      <button class="btn-ghost" id="logoutBtn" style="font-size:13px">Log out</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- LOGIN -->
+    <div id="loginView" class="card" style="max-width:380px;margin:40px auto;text-align:center">
+      <h2 class="disp" style="font-size:20px;color:var(--gold);margin-bottom:6px">Staff login</h2>
+      <p class="muted" style="margin:0 0 18px">Sign in with your staff account.</p>
+      <div style="display:grid;gap:12px;text-align:left">
+        <label><span>Email</span><input id="loginEmail" type="email" autocomplete="username" /></label>
+        <label><span>Password</span><input id="loginPass" type="password" autocomplete="current-password" /></label>
+        <button class="btn-gold" id="loginBtn">Sign in</button>
+      </div>
+      <p class="muted" style="margin-top:14px;font-size:12px">Accounts are created by the admin in Supabase (Authentication → Users).</p>
+    </div>
+
+    <!-- SCHEDULE -->
+    <div id="scheduleView" class="hidden">
+      <div class="spread" style="margin-bottom:6px">
+        <h2 class="disp" id="schedTitle">Schedule</h2>
+        <div class="row">
+          <input type="date" id="datePick" style="width:auto" />
+          <button class="btn-gold" id="addBtn" style="padding:9px 14px">+ Phone booking</button>
+        </div>
+      </div>
+      <p class="muted" id="daySummary" style="margin:0 0 18px"></p>
+
+      <div class="card" style="padding:18px 20px;margin-bottom:20px">
+        <div class="spread" style="margin-bottom:12px">
+          <span style="font-size:13px;font-weight:600">Floor load by time</span>
+          <span class="muted" style="font-size:12px">
+            <span style="color:var(--gold)">●</span> reserved&nbsp;&nbsp;
+            <span style="color:var(--line)">●</span> open online&nbsp;&nbsp;
+            <span style="color:var(--gold-deep)">◌</span> walk-in reserve
+          </span>
+        </div>
+        <div id="floorLoad" style="display:grid;gap:8px"></div>
+      </div>
+
+      <div id="resvList" style="display:grid;gap:10px"></div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div id="settingsView" class="hidden" style="max-width:560px;margin:0 auto">
+      <h2 class="disp" style="margin-bottom:16px">System controls</h2>
+      <div class="card" style="display:grid;gap:16px">
+        <label><span>Restaurant name</span><input id="sName" /></label>
+        <div class="grid2">
+          <label><span>Total seats</span><input id="sTotal" type="number" min="1" /></label>
+          <label><span>Seats bookable online</span><input id="sOnline" type="number" min="0" /></label>
+        </div>
+        <p class="muted" style="margin:-8px 0 0;font-size:12px" id="reserveNote"></p>
+        <div class="grid2">
+          <label><span>First seating</span><select id="sOpen"></select></label>
+          <label><span>Last seating</span><select id="sLast"></select></label>
+        </div>
+        <div class="grid2">
+          <label><span>Average seating (min)</span>
+            <select id="sDur"><option>30</option><option>45</option><option selected>60</option><option>90</option><option>120</option></select>
+          </label>
+          <label><span>Slot interval (min)</span>
+            <select id="sInt"><option>15</option><option selected>30</option><option>60</option></select>
+          </label>
+        </div>
+        <button class="btn-gold" id="saveSettingsBtn">Save settings</button>
+        <p class="muted" style="font-size:12px;margin:0">Only admin accounts (listed in the database's <b>admins</b> table) can save. Others will see a permission error — that's the access control working.</p>
+      </div>
+    </div>
+
+    <!-- EDIT MODAL -->
+    <div class="modal-backdrop hidden" id="modal">
+      <div class="modal">
+        <h3 class="disp" id="modalTitle" style="margin:0 0 16px;font-size:20px;color:var(--gold)"></h3>
+        <div style="display:grid;gap:14px">
+          <div class="grid2">
+            <label><span>Time</span><select id="mTime"></select></label>
+            <label><span>Guests</span><input id="mGuests" type="number" min="1" /></label>
+          </div>
+          <label><span>Name</span><input id="mName" /></label>
+          <label><span>Phone</span><input id="mPhone" /></label>
+          <label><span>Notes</span><input id="mNotes" /></label>
+          <div class="row" style="justify-content:flex-end;margin-top:4px">
+            <button class="btn-ghost" id="mCancel">Discard</button>
+            <button class="btn-gold" id="mSave" style="padding:10px 18px">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script>
+    const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.NAMAK_CONFIG;
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const $ = (id) => document.getElementById(id);
+    const pad = (n) => String(n).padStart(2, "0");
+    const minToLabel = (m) => { let h = Math.floor(m/60), min = m%60; const ap = h>=12?"PM":"AM"; h = h%12||12; return `${h}:${pad(min)} ${ap}`; };
+    const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+    const dateLabel = (s) => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d).toLocaleDateString(undefined, { weekday:"long", month:"long", day:"numeric" }); };
+    const esc = (s) => (s || "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+
+    let settings = null, reservations = [], editingId = null, unsub = null;
+
+    function toast(msg, bad = false) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.className = "toast" + (bad ? " bad" : "");
+      setTimeout(() => t.classList.add("hidden"), 3400);
+    }
+    function slots() {
+      const out = [];
+      for (let t = settings.open_min; t <= settings.last_seating_min; t += settings.slot_interval) out.push(t);
+      return out;
+    }
+    function occupancyAt(t, excludeId = null) {
+      return reservations.reduce((sum, r) =>
+        (r.id !== excludeId && t >= r.time_min && t < r.time_min + settings.seating_duration) ? sum + r.guests : sum, 0);
+    }
+    function availableFor(t, capLimit, excludeId = null) {
+      let worst = 0;
+      for (let s = t; s < t + settings.seating_duration; s += settings.slot_interval)
+        worst = Math.max(worst, occupancyAt(s, excludeId));
+      return Math.max(0, capLimit - worst);
+    }
+
+    // ---------- auth ----------
+    async function checkSession() {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session) enterConsole(); else showLogin();
+    }
+    function showLogin() {
+      $("loginView").classList.remove("hidden");
+      $("tabBar").classList.add("hidden");
+      $("scheduleView").classList.add("hidden");
+      $("settingsView").classList.add("hidden");
+    }
+    async function enterConsole() {
+      $("loginView").classList.add("hidden");
+      $("tabBar").classList.remove("hidden");
+      showTab("schedule");
+      await loadAll();
+      subscribe();
+    }
+    $("loginBtn").onclick = async () => {
+      const { error } = await sb.auth.signInWithPassword({
+        email: $("loginEmail").value.trim(),
+        password: $("loginPass").value,
+      });
+      if (error) return toast(error.message, true);
+      enterConsole();
+    };
+    $("loginPass").addEventListener("keydown", (e) => { if (e.key === "Enter") $("loginBtn").click(); });
+    $("logoutBtn").onclick = async () => { await sb.auth.signOut(); if (unsub) unsub(); location.href = "index.html"; };
+
+    // ---------- tabs ----------
+    function showTab(which) {
+      $("tabSchedule").classList.toggle("active", which === "schedule");
+      $("tabSettings").classList.toggle("active", which === "settings");
+      $("scheduleView").classList.toggle("hidden", which !== "schedule");
+      $("settingsView").classList.toggle("hidden", which !== "settings");
+      if (which === "settings") fillSettingsForm();
+    }
+    $("tabSchedule").onclick = () => showTab("schedule");
+    $("tabSettings").onclick = () => showTab("settings");
+
+    // ---------- data ----------
+    async function loadAll() {
+      const date = $("datePick").value;
+      const [{ data: s, error: e1 }, { data: r, error: e2 }] = await Promise.all([
+        sb.from("settings").select("*").single(),
+        sb.from("reservations").select("*").eq("date", date)
+          .in("status", ["confirmed", "seated"]).order("time_min"),
+      ]);
+      if (e1 || e2) return toast((e1 || e2).message, true);
+      settings = s;
+      reservations = r;
+      render();
+    }
+    function subscribe() {
+      if (unsub) unsub();
+      const channel = sb.channel("resv-live")
+        .on("postgres_changes", { event: "*", schema: "public", table: "reservations" }, () => loadAll())
+        .subscribe();
+      unsub = () => sb.removeChannel(channel);
+    }
+
+    // ---------- render ----------
+    function render() {
+      const covers = reservations.reduce((s, r) => s + r.guests, 0);
+      const peak = Math.max(0, ...slots().map((t) => occupancyAt(t)));
+      $("schedTitle").textContent = `Schedule — ${dateLabel($("datePick").value)}`;
+      $("daySummary").textContent =
+        `${reservations.length} reservation${reservations.length === 1 ? "" : "s"} · ${covers} covers · busiest hour ${peak}/${settings.total_seats} seats`;
+
+      const fl = $("floorLoad");
+      fl.innerHTML = "";
+      for (const t of slots()) {
+        const occ = occupancyAt(t);
+        const row = document.createElement("div");
+        row.style.cssText = "display:grid;grid-template-columns:72px 1fr 64px;gap:12px;align-items:center";
+        let dots = "";
+        for (let i = 0; i < settings.total_seats; i++)
+          dots += `<span class="dot ${i < occ ? "taken" : i >= settings.online_seats ? "reserve" : ""}"></span>`;
+        row.innerHTML = `
+          <span class="muted" style="font-size:12px">${minToLabel(t)}</span>
+          <div class="meter">${dots}</div>
+          <span style="font-size:12px;text-align:right;font-weight:600;color:${occ >= settings.online_seats ? "var(--red)" : "var(--ink)"}">${occ}/${settings.total_seats}</span>`;
+        fl.appendChild(row);
+      }
+
+      const list = $("resvList");
+      list.innerHTML = "";
+      if (!reservations.length) {
+        list.innerHTML = `<div class="muted" style="text-align:center;padding:40px;border:1.5px dashed var(--line);border-radius:14px">
+          No reservations yet for this day.</div>`;
+        return;
+      }
+      for (const r of reservations) {
+        const row = document.createElement("div");
+        row.className = "resv-row";
+        row.innerHTML = `
+          <div>
+            <div style="font-weight:600;font-size:15px">${minToLabel(r.time_min)}</div>
+            <div class="muted" style="font-size:11px">until ${minToLabel(r.time_min + settings.seating_duration)}</div>
+          </div>
+          <div>
+            <div style="font-weight:600;font-size:15px">${esc(r.name)}
+              <span class="pill">${r.guests} ${r.guests === 1 ? "guest" : "guests"}</span>
+              <span class="muted" style="font-size:11px">· ${r.source}${r.status === "seated" ? " · seated" : ""}</span>
+            </div>
+            <div class="muted" style="font-size:13px;margin-top:2px">${esc(r.phone) || "no phone"}${r.notes ? " — " + esc(r.notes) : ""}</div>
+          </div>
+          <div class="row">
+            <button class="btn-ghost" style="font-size:13px;padding:7px 12px" data-act="seat" data-id="${r.id}">${r.status === "seated" ? "Unseat" : "Seated"}</button>
+            <button class="btn-ghost" style="font-size:13px;padding:7px 12px" data-act="edit" data-id="${r.id}">Edit</button>
+            <button class="btn-danger" data-act="cancel" data-id="${r.id}">Cancel</button>
+          </div>`;
+        list.appendChild(row);
+      }
+    }
+
+    $("resvList").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      const r = reservations.find((x) => x.id === btn.dataset.id);
+      if (!r) return;
+      if (btn.dataset.act === "edit") return openModal(r);
+      if (btn.dataset.act === "seat") {
+        const { error } = await sb.from("reservations")
+          .update({ status: r.status === "seated" ? "confirmed" : "seated" }).eq("id", r.id);
+        if (error) toast(error.message, true); else loadAll();
+      }
+      if (btn.dataset.act === "cancel") {
+        if (!confirm(`Cancel ${r.name}'s reservation? (It stays in history as cancelled.)`)) return;
+        const { error } = await sb.from("reservations").update({ status: "cancelled" }).eq("id", r.id);
+        if (error) toast(error.message, true);
+        else { toast(`Cancelled ${r.name}'s reservation.`); loadAll(); }
+      }
+    });
+
+    // ---------- add / edit modal ----------
+    function openModal(r = null) {
+      editingId = r ? r.id : null;
+      $("modalTitle").textContent = r ? `Edit — ${r.name}` : "New phone booking";
+      const sel = $("mTime");
+      sel.innerHTML = slots().map((t) => `<option value="${t}">${minToLabel(t)}</option>`).join("");
+      sel.value = r ? r.time_min : settings.open_min;
+      $("mGuests").value = r ? r.guests : 2;
+      $("mName").value = r ? r.name : "";
+      $("mPhone").value = r ? (r.phone || "") : "";
+      $("mNotes").value = r ? (r.notes || "") : "";
+      $("modal").classList.remove("hidden");
+    }
+    $("addBtn").onclick = () => openModal();
+    $("mCancel").onclick = () => $("modal").classList.add("hidden");
+    $("modal").addEventListener("click", (e) => { if (e.target === $("modal")) $("modal").classList.add("hidden"); });
+
+    $("mSave").onclick = async () => {
+      const name = $("mName").value.trim();
+      if (!name) return toast("Name is required.", true);
+      const timeMin = Number($("mTime").value);
+      const guests = Math.max(1, Number($("mGuests").value) || 1);
+      const phone = $("mPhone").value.trim() || null;
+      const notes = $("mNotes").value.trim() || null;
+
+      if (editingId) {
+        // Staff edits may use the full room (walk-in reserve included)
+        const avail = availableFor(timeMin, settings.total_seats, editingId);
+        if (guests > avail) return toast(`Only ${avail} seats free at ${minToLabel(timeMin)} — including the walk-in reserve.`, true);
+        const { error } = await sb.from("reservations")
+          .update({ time_min: timeMin, guests, name, phone, notes }).eq("id", editingId);
+        if (error) return toast(error.message, true);
+        toast("Reservation updated.");
+      } else {
+        // New phone bookings go through the race-proof database function
+        const { error } = await sb.rpc("book_reservation", {
+          p_date: $("datePick").value, p_time_min: timeMin, p_guests: guests,
+          p_name: name, p_phone: phone, p_notes: notes, p_source: "phone",
+        });
+        if (error) return toast(error.message, true);
+        toast("Reservation added.");
+      }
+      $("modal").classList.add("hidden");
+      loadAll();
+    };
+
+    // ---------- settings ----------
+    function timeOptions(selEl, value) {
+      let html = "";
+      for (let t = 6 * 60; t <= 24 * 60; t += 30) html += `<option value="${t}">${minToLabel(t)}</option>`;
+      selEl.innerHTML = html;
+      selEl.value = value;
+    }
+    function fillSettingsForm() {
+      $("sName").value = settings.restaurant_name;
+      $("sTotal").value = settings.total_seats;
+      $("sOnline").value = settings.online_seats;
+      timeOptions($("sOpen"), settings.open_min);
+      timeOptions($("sLast"), settings.last_seating_min);
+      $("sDur").value = settings.seating_duration;
+      $("sInt").value = settings.slot_interval;
+      updateReserveNote();
+    }
+    function updateReserveNote() {
+      const gap = Math.max(0, Number($("sTotal").value) - Number($("sOnline").value));
+      $("reserveNote").textContent = `The gap (${gap} seats) is your walk-in reserve. Staff can still book into it by phone.`;
+    }
+    $("sTotal").oninput = updateReserveNote;
+    $("sOnline").oninput = updateReserveNote;
+    $("saveSettingsBtn").onclick = async () => {
+      const total = Number($("sTotal").value), online = Number($("sOnline").value);
+      if (online > total) return toast("Online seats can't exceed total seats.", true);
+      const { error } = await sb.from("settings").update({
+        restaurant_name: $("sName").value.trim(),
+        total_seats: total,
+        online_seats: online,
+        open_min: Number($("sOpen").value),
+        last_seating_min: Number($("sLast").value),
+        seating_duration: Number($("sDur").value),
+        slot_interval: Number($("sInt").value),
+      }).eq("id", 1);
+      if (error) return toast(error.message.includes("policy") || error.message.includes("permission")
+        ? "Only admin accounts can change settings." : error.message, true);
+      toast("Settings saved for everyone.");
+      loadAll();
+    };
+
+    // ---------- init ----------
+    $("datePick").value = todayStr();
+    $("datePick").onchange = loadAll;
+    checkSession();
+  </script>
+</body>
+</html>

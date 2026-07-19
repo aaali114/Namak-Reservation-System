@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Reservations — Namak Restaurant</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1 class="brand disp" id="brandName">Namak Restaurant</h1>
+      <span class="tagline">Reservations</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- booking flow -->
+    <div id="bookingView">
+      <div class="spread">
+        <div>
+          <h2 class="disp">Book a table</h2>
+          <p class="muted" style="margin:4px 0 0">Seats shown are live availability — what you see is what's open.</p>
+        </div>
+        <input type="date" id="datePick" style="width:auto" />
+      </div>
+
+      <div class="slot-grid" id="slotGrid"><p class="muted">Loading availability…</p></div>
+
+      <div class="card hidden" id="formCard">
+        <h3 class="disp" id="formTitle" style="margin:0 0 4px;font-size:18px;color:var(--gold)"></h3>
+        <p class="muted" id="formCap" style="margin:0 0 18px"></p>
+        <div style="display:grid;gap:16px">
+          <label><span id="guestLabel">Party size</span>
+            <div class="row" id="guestBtns"></div>
+          </label>
+          <div class="grid2">
+            <label><span>Name</span><input id="fName" placeholder="Full name" /></label>
+            <label><span>Phone</span><input id="fPhone" placeholder="For confirmations" /></label>
+          </div>
+          <label><span>Notes (optional)</span><input id="fNotes" placeholder="Birthday, allergies, highchair…" /></label>
+          <button class="btn-gold" id="bookBtn">Reserve</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- confirmation -->
+    <div id="confirmView" class="card hidden" style="text-align:center">
+      <div style="width:52px;height:52px;border-radius:50%;background:var(--ok-soft);color:var(--ok);display:flex;align-items:center;justify-content:center;margin:0 auto 16px;font-size:24px">✓</div>
+      <h2 class="disp" id="confirmTitle" style="color:var(--gold);font-size:24px;margin:0 0 8px"></h2>
+      <p class="muted" id="confirmDetail" style="font-size:15px"></p>
+      <p class="muted" style="margin-top:12px">Your table is held for the hour. We look forward to hosting you.</p>
+      <button class="btn-gold" style="margin-top:20px" onclick="location.reload()">Make another reservation</button>
+    </div>
+
+    <div style="text-align:center;margin-top:56px">
+      <a href="staff.html" style="color:var(--faint);font-size:12px;opacity:0.55">Staff access</a>
+    </div>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script>
+    const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.NAMAK_CONFIG;
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const $ = (id) => document.getElementById(id);
+    const pad = (n) => String(n).padStart(2, "0");
+    const minToLabel = (m) => {
+      let h = Math.floor(m / 60), min = m % 60;
+      const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12;
+      return `${h}:${pad(min)} ${ap}`;
+    };
+    const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+    const dateLabel = (s) => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d).toLocaleDateString(undefined, { weekday:"long", month:"long", day:"numeric" }); };
+
+    let settings = null;
+    let occupancy = {};   // slot_min -> seats_taken
+    let selTime = null;
+    let guests = 2;
+
+    function toast(msg, bad = false) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.className = "toast" + (bad ? " bad" : "");
+      setTimeout(() => t.classList.add("hidden"), 3400);
+    }
+
+    function slots() {
+      const out = [];
+      for (let t = settings.open_min; t <= settings.last_seating_min; t += settings.slot_interval) out.push(t);
+      return out;
+    }
+    // Seats free for a NEW booking starting at t (must fit its whole seating window)
+    function availAt(t) {
+      let worst = 0;
+      for (let s = t; s < t + settings.seating_duration; s += settings.slot_interval)
+        worst = Math.max(worst, occupancy[s] || 0);
+      return Math.max(0, settings.online_seats - worst);
+    }
+
+    async function load() {
+      try {
+        const [{ data: s, error: e1 }, occ] = await Promise.all([
+          sb.from("settings").select("*").single(),
+          sb.rpc("get_occupancy", { p_date: $("datePick").value }),
+        ]);
+        if (e1 || occ.error) throw (e1 || occ.error);
+        settings = s;
+        $("brandName").textContent = s.restaurant_name;
+        document.title = `Reservations — ${s.restaurant_name}`;
+        occupancy = {};
+        for (const row of occ.data) occupancy[row.slot_min] = Number(row.seats_taken);
+        renderSlots();
+      } catch (err) {
+        $("slotGrid").innerHTML = `<p class="muted">Couldn't load availability. Please refresh, or call us to book.</p>`;
+        console.error(err);
+      }
+    }
+
+    function renderSlots() {
+      const grid = $("slotGrid");
+      grid.innerHTML = "";
+      for (const t of slots()) {
+        const avail = availAt(t);
+        const b = document.createElement("button");
+        b.className = "slot" + (avail === 0 ? " full" : avail <= 8 ? " low" : "") + (selTime === t ? " sel" : "");
+        b.disabled = avail === 0;
+        b.innerHTML = `<div class="t">${minToLabel(t)}</div><div class="a">${avail === 0 ? "Fully booked" : `${avail} seats open`}</div>`;
+        b.onclick = () => { selTime = selTime === t ? null : t; renderSlots(); renderForm(); };
+        grid.appendChild(b);
+      }
+    }
+
+    function renderForm() {
+      const card = $("formCard");
+      if (selTime === null) return card.classList.add("hidden");
+      card.classList.remove("hidden");
+      const avail = availAt(selTime);
+      guests = Math.min(guests, avail) || 1;
+      $("formTitle").textContent = `${minToLabel(selTime)} on ${dateLabel($("datePick").value)}`;
+      $("formCap").textContent = `Up to ${avail} guests can be seated at this time.`;
+      $("guestLabel").textContent = `Party size — ${guests} ${guests === 1 ? "guest" : "guests"}`;
+      const wrap = $("guestBtns");
+      wrap.innerHTML = "";
+      for (let n = 1; n <= Math.min(avail, 20); n++) {
+        const b = document.createElement("button");
+        b.textContent = n;
+        b.className = n === guests ? "btn-gold" : "btn-ghost";
+        b.style.cssText = "width:40px;height:40px;padding:0";
+        b.onclick = () => { guests = n; renderForm(); };
+        wrap.appendChild(b);
+      }
+      if (avail > 20) {
+        const inp = document.createElement("input");
+        inp.type = "number"; inp.min = 1; inp.max = avail; inp.value = guests;
+        inp.style.width = "90px";
+        inp.onchange = () => { guests = Math.max(1, Math.min(avail, Number(inp.value) || 1)); renderForm(); };
+        wrap.appendChild(inp);
+      }
+      $("bookBtn").textContent = `Reserve ${guests} ${guests === 1 ? "seat" : "seats"} at ${minToLabel(selTime)}`;
+    }
+
+    $("bookBtn").onclick = async () => {
+      const name = $("fName").value.trim();
+      if (!name) return toast("Please add a name for the reservation.", true);
+      $("bookBtn").disabled = true;
+      try {
+        // The database re-checks capacity atomically — overselling is impossible.
+        const { error } = await sb.rpc("book_reservation", {
+          p_date: $("datePick").value,
+          p_time_min: selTime,
+          p_guests: guests,
+          p_name: name,
+          p_phone: $("fPhone").value.trim() || null,
+          p_notes: $("fNotes").value.trim() || null,
+          p_source: "online",
+        });
+        if (error) throw error;
+        $("bookingView").classList.add("hidden");
+        $("confirmView").classList.remove("hidden");
+        $("confirmTitle").textContent = `You're booked, ${name}`;
+        $("confirmDetail").textContent = `${dateLabel($("datePick").value)} · ${minToLabel(selTime)} · party of ${guests}`;
+      } catch (err) {
+        toast(err.message || "Booking failed — please try again.", true);
+        load(); // refresh availability
+      } finally {
+        $("bookBtn").disabled = false;
+      }
+    };
+
+    $("datePick").value = todayStr();
+    $("datePick").min = todayStr();
+    $("datePick").onchange = () => { selTime = null; renderForm(); load(); };
+    load();
+    // Keep availability fresh while the guest is deciding
+    setInterval(load, 30000);
+  </script>
+</body>
+</html>
